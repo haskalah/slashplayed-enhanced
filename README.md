@@ -98,27 +98,25 @@ history, and MIT attribution are retained.
 
 Every World of Warcraft game Battle.net offers for the Mac: **Classic Era** (Hardcore and Season of
 Discovery included: switch the game mode in game), **TBC Anniversary**, **Mists of Pandaria
-Classic**, and **Retail**. They run on an **iPad** with M1 or later (or the A17 Pro iPad mini), an **iPhone 15 Pro** or later,
-and **Apple Vision Pro**. M1 iPads (the 2021 iPad Pros and the 5th-generation iPad Air) and the A17 Pro
-iPad mini are untested: Slashplayed has only been played on M2 and later iPads. If you try one, please
-[report how it goes](https://github.com/rollarz/slashplayed-enhanced/issues/new/choose), working or not,
-with the zip from the companion's **Help > Export Diagnostics…**.
+Classic**, and **Retail**. They run on an **iPad** with M1 or later (or the iPad (A16) or the A17
+Pro iPad mini), an **iPhone 13 Pro**, **iPhone 14**, or later, and **Apple Vision Pro**. The 6 GB
+ones (the iPhone 13 Pro, 13 Pro Max, 14, 14 Plus, 14 Pro, 14 Pro Max, 15, and 15 Plus, and the iPad
+(A16)) run the Classic games but not Retail, which needs more memory than they give one app.
 In-game voice chat isn't supported on the device yet
 ([#12](https://github.com/paulstraw/slashplayed/issues/12)).
 
 ## Requirements
 
-- An **Apple Silicon Mac** with macOS 15 or later and Xcode. No Mac? For an iPad or iPhone, a tool for
-  Windows and Linux is in testing: see [Setting up without a Mac](docs/setup-without-a-mac.md).
-  Vision Pro needs a Mac.
-- An **Apple ID signed in to Xcode**. A free one works, and the app is signed again every 7 days; a
-  paid Apple Developer Program membership signs it for a year.
+- An **Apple Silicon Mac** with macOS 15 or later and Xcode, or, for an iPad or iPhone, a **Windows or
+  Linux** computer (see [On Windows or Linux](#on-windows-or-linux)). Vision Pro needs a Mac.
+- An **Apple ID**, signed in to Xcode on a Mac. A free one works, and the app is signed again every 7
+  days; a paid Apple Developer Program membership signs it for a year.
 - Your device on **iPadOS 26, iOS 26, or visionOS 27**. Setup walks you through pairing it with the
-  Mac and turning on Developer Mode.
+  computer and turning on Developer Mode.
 - A **Battle.net account** with an active World of Warcraft subscription. The game doesn't need to be
   installed on the Mac.
-- A **hardware keyboard** for typing in the game, which has no on-screen keyboard. On an iPhone, a
-  mouse needs AssistiveTouch on.
+- On a Vision Pro, a **hardware keyboard** for typing in the game, which has no on-screen keyboard
+  there (an iPad or iPhone has one). On an iPhone, a mouse needs AssistiveTouch on.
 - **[LocalDevVPN](https://apps.apple.com/app/id6755608044)**, free on the App Store, turned on when
   the game starts.
 - **Free space** on the device:
@@ -131,7 +129,7 @@ In-game voice chat isn't supported on the device yet
   | Retail | ~150 GB |
 
   A game grows toward these sizes as you play. Retail on an iPad or iPhone needs a 512 GB device
-  with 8 GB of memory.
+  with 8 GB of memory or more.
 
 ## Get started
 
@@ -147,8 +145,13 @@ In-game voice chat isn't supported on the device yet
 3. Use the companion's setup assistant to pair your device and install the app. SPTouchBars is bundled
    for Forever; Bagnon downloads on first game launch. In game, open **Settings > AddOns > SPTouchBars**
    or type `/sptouch` to arrange the touch bars.
-4. Sign in using the normal Slashplayed flow, then play from the device. A hardware keyboard is still
-   needed for game text entry. [The guide](docs/guide.md) covers setup and day-to-day use.
+4. Sign in using the normal Slashplayed flow, then play from the device. Type an authenticator code on a
+   hardware keyboard, or on an iPad or iPhone, the on-screen keyboard (hold two fingers still on the game
+   for a moment, lift them, and tap **Keyboard**). [The guide](docs/guide.md) covers setup and day-to-day use.
+
+With no Mac, the fork's **Device kit** workflow (Actions > Device kit > Run workflow) builds the unsigned device kit on a
+GitHub-hosted Mac, which the Windows and Linux companion installs with `slashplayed-cli --kit <zip>`
+([Setting up without a Mac](docs/setup-without-a-mac.md)).
 
 Until an Enhanced update channel exists, rebuild from this fork to receive its changes. The inherited
 companion updater points to upstream Slashplayed; installing an upstream companion update replaces
@@ -160,16 +163,18 @@ switching apps) can disconnect it. Use **Exit** or **Log Out** first to keep tha
 The [guide](docs/guide.md) covers the rest: playing from the Mac, copying game files over, addons,
 and free and paid Apple IDs. Something wrong? See [troubleshooting](docs/troubleshooting.md), then
 [report an issue](https://github.com/rollarz/slashplayed-enhanced/issues/new/choose) with the zip from the
-companion's **Help > Export Diagnostics…**.
+Mac companion's **Help > Export Diagnostics…**, or what the Windows and Linux companion's **Copy
+Details** copies.
 
 ## How it works
 
-The companion downloads the Mac client from Blizzard, rewrites its load commands to point at
-Slashplayed's shim libraries, and signs it with your Apple ID. On the device, the shims stand in for
-AppKit, CoreAudio, and the other macOS frameworks, and a small helper prepares the client's
-executable memory under TXM at each launch (that's what LocalDevVPN is for).
-[architecture.md](docs/architecture.md) has the whole pipeline, and [research.md](docs/research.md)
-the experiments behind it.
+The companion builds Slashplayed, signs it with your Apple ID, and installs it. The game itself is never
+changed or signed: the companion downloads the Mac client from Blizzard and copies it to the device as it
+is, or the device downloads it itself, and Slashplayed loads it with a loader of its own. On the device,
+the shims stand in for AppKit, CoreAudio, and the other macOS frameworks, and a small helper prepares the
+client's executable memory under TXM at each launch (that's what LocalDevVPN is for).
+[How Slashplayed works](docs/architecture.md) is the overview, [the internals](docs/internals/README.md)
+have each part in detail, and [research.md](docs/research.md) the experiments behind it.
 
 ## Contributing
 

@@ -34,6 +34,7 @@ enum Flavor: String, CaseIterable, Identifiable {
     /// flavors.plist's entry for each flavor. A missing or malformed one is a build mistake, so it stops here.
     private struct Entry: Decodable {
         let id: String, product: String, client: String, name: String, arguments: [String], toc: Int
+        let memory: Int?
     }
 
     private static let entries: [String: Entry] = {
@@ -45,6 +46,10 @@ enum Flavor: String, CaseIterable, Identifiable {
     private var entry: Entry { Self.entries[rawValue]! }
 
     var name: String { entry.name }
+
+    /// The GB of memory a device needs for it, when it needs more than the 6 GB ones have (flavors.plist:
+    /// Retail and Forever, 8): Device.blockedFlavors.
+    var memory: Int? { entry.memory }
 
     /// The flavor's folder in the install, and on the device in Documents/.
     var folder: String { "_\(rawValue)_" }
@@ -114,19 +119,17 @@ extension Flavor {
     static let retailSpace: Int64 = 150_000_000_000
 
     /// What to say about Retail on an iPad or iPhone (onboarding's games, Settings' Games), by the free space
-    /// the companion shows for it (Device.freeSpaceNow): only a device short of room is warned about space,
-    /// so a 1 TB iPhone with 810 GB free isn't told it's more than most have (the rc6 run). Retail has
-    /// played on an M2 iPad (hot, with a memory warning; README) and an iPhone 16 Pro (2026-10-29).
-    static func retailNote(noun: String, free: FreeSpace?) -> String {
-        let note = noun == "iPad" ? "Retail runs hot on an iPad, near its memory limit." : "Retail has been played on an iPhone 16 Pro."
-        guard let free else { return "Retail can take about 150 GB; the \(noun)'s free space isn't known yet. \(note)" }
-        guard free.bytes < retailSpace else { return note }
-        return "Retail can take about 150 GB, and the \(noun) has \(free.text). \(note)"
+    /// the companion shows for it (Device.freeSpaceNow): only a device short of room, or one whose free space
+    /// isn't known yet, is warned, so a 1 TB iPhone with 810 GB free isn't told it's more than most have (the
+    /// rc6 run). nil for a device with room: nothing to say.
+    static func retailNote(noun: String, free: FreeSpace?) -> String? {
+        guard let free else { return "Retail can take about 150 GB; the \(noun)'s free space isn't known yet." }
+        return free.bytes < retailSpace ? "Retail can take about 150 GB, and the \(noun) has \(free.text)." : nil
     }
 }
 
 /// Finds the bundle Flavor.swift is built into: the app's, or the tests' (which have no host app).
-private final class BundleToken {}
+final class BundleToken {}
 
 /// Where the app keeps things: what bundle-resources.sh put in it, its logs and its working files.
 enum Paths {
@@ -142,7 +145,7 @@ enum Paths {
         directory(FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/Slashplayed"))
     }
 
-    /// ~/Library/Application Support/Slashplayed: thinned clients and the assembled device apps.
+    /// ~/Library/Application Support/Slashplayed: the CDN's client slices and the assembled device apps.
     static var support: URL {
         directory(URL.applicationSupportDirectory.appending(path: "Slashplayed"))
     }

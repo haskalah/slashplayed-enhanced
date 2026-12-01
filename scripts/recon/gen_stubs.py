@@ -42,6 +42,11 @@ DATA_OVERRIDES = {
     "_NSAppKitVersionNumber": "const double NAME = 2487.3;",
     # Set by the AppKit shim's NSApplication once it exists.
     "_NSApp": "id NAME = nil;",
+    # macOS's values. The names end in String and FileURL, not Type, so STRING_CONSTANT misses them, and
+    # a zeroed blob reads as nil: a client comparing -types against them would never find text, and
+    # spclipboard.m's NSPasteboard couldn't tell a file check from a text one.
+    "_NSPasteboardTypeString": 'NSString *const NAME = @"public.utf8-plain-text";',
+    "_NSPasteboardTypeFileURL": 'NSString *const NAME = @"public.file-url";',
 }
 
 # Function stubs with real bodies: symbol -> C definition (NAME = the asm-labelled identifier).
@@ -219,10 +224,14 @@ static id sp_nextDrawable(id self, SEL _cmd) {
     return d;
 }
 
+// BC textures on a GPU without them (shims/metal/spbc.m, #included below).
+static void sp_bc_install(id<MTLDevice> dev);
+
 static void sp_add_device_props(id dev) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         Class c = object_getClass(dev);
+        sp_bc_install(dev);
         Method m = class_getInstanceMethod(c, @selector(newLibraryWithData:error:));
         sp_newLibraryWithData_orig = (void *)method_setImplementation(m, (IMP)sp_newLibraryWithData);
         Method nd = class_getInstanceMethod(NSClassFromString(@"CAMetalLayer"), sel_registerName("nextDrawable"));
@@ -315,10 +324,12 @@ int32_t sp_UCKeyTranslate(const void *layout, uint16_t key, uint16_t action, uin
 EXTRA_INCLUDES = {
     # UIKit app and scene, sharing the main thread with the client's loop; window geometry over it;
     # bitmap/image/cursor objects for the client's cursor images; input events from UIKit; play-session
-    # stats; the loading screen until the client's first frame; look highlights.
+    # stats; the loading screen until the client's first frame; look highlights; the clipboard; touchpad
+    # swipes as F16-F19; the on-screen keyboard.
     "AppKit": ["shims/appkit/spuikit.m", "shims/appkit/spwindow.m", "shims/appkit/spimage.m",
                "shims/appkit/spevent.m", "shims/appkit/spstats.m", "shims/appkit/sploading.m",
-               "shims/appkit/sphover.m"],
+               "shims/appkit/sphover.m", "shims/appkit/spclipboard.m", "shims/appkit/sptouchpad.m",
+               "shims/appkit/spkeyboard.m"],
     # Audio: the client's HAL and AudioUnit calls, logged on their way to the real libraries.
     "CoreAudio": ["shims/audio/spcoreaudio.m"],
     "AudioToolbox": ["shims/audio/spaudiotoolbox.m"],
@@ -335,6 +346,8 @@ EXTRA_INCLUDES = {
     # which has no alert server on the device.
     "CoreFoundation": ["shims/ident/spcf.c", "shims/appkit/spnotice.m"],
     "Foundation": ["shims/ident/spfoundation.m"],
+    # BC textures stored uncompressed and decoded on the CPU, on GPUs without BC (the A15 and A16).
+    "Metal": ["shims/metal/spbc.m"],
 }
 
 # Libraries that get a shim even though visionOS has every symbol the client imports from them, so
@@ -370,7 +383,7 @@ static void sp_stub_log(const char *what) {{
     fprintf(stderr, "[sp:{lib}] stub hit: %s\\n", what);
 }}
 
-// The client's load address: libspSystem knows it (under the flavor launcher the client isn't image 0).
+// The client's load address: libspSystem knows it (the launcher's loader maps the client, and dyld never lists it).
 static unsigned long sp_client_base(void) {{
     static unsigned long (*f)(void);
     if (!f) f = (unsigned long (*)(void))dlsym(RTLD_DEFAULT, "sp_client_text");

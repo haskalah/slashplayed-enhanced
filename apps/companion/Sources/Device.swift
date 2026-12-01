@@ -49,21 +49,36 @@ struct Device: Identifiable, Hashable {
     }
 
     /// Why this device's model can't run the client, as onboarding and the device menus word it; nil when
-    /// it can or the model isn't known. The Mac client is built for the M1's instruction set, so an older
-    /// chip stops it at its first newer instruction, a moment after it loads (a 2018 iPad Pro did).
+    /// it can or the model isn't known. Older models lack the memory (the 4 GB ones), or an instruction the
+    /// client uses (the A12X and A12Z iPad Pros): apps/client/devices.plist. apps/companion-rs words it the same.
     func unsupportedReason(model: String?) -> String? {
         guard !isSupported(model: model) else { return nil }
-        return kind == .iPhone ? "Not supported: Slashplayed needs an iPhone 15 Pro or later."
-            : "Not supported: Slashplayed needs an iPad with an M1 chip or later, or the A17 Pro iPad mini."
+        return kind == .iPhone ? "Not supported: Slashplayed needs an iPhone 13 Pro, an iPhone 14, or later."
+            : "Not supported: Slashplayed needs an iPad with an M1 chip or later, the iPad (A16), or the A17 Pro iPad mini."
     }
 
-    /// What onboarding and the companion's log say about a model that's allowed but has never been run
-    /// (Device.isUntestedIPad: the M1 iPads and the A17 Pro iPad mini); nil for every other model. It
-    /// doesn't stop anything.
+    /// The games this device's model can't run (Flavor.memory above 6 on a 6 GB model, isSixGB: Retail and
+    /// Forever), which the companion won't install or play there; empty for every other model and an unknown one.
+    func blockedFlavors(model: String?) -> [Flavor] {
+        Self.isSixGB(model: model) ? Flavor.allCases.filter { ($0.memory ?? 0) > 6 } : []
+    }
+
+    /// Why blockedFlavors are blocked, as Settings and onboarding word it under the games; nil when none
+    /// are. apps/companion-rs words it the same. Forever ran out of memory entering the world on an iPhone
+    /// 13 Pro at every setting (docs/internals/shims.md).
+    func blockedReason(model: String?) -> String? {
+        let blocked = blockedFlavors(model: model)
+        guard !blocked.isEmpty else { return nil }
+        let names = blocked.map(\.name)
+        let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names.last!
+        return "\(list) don't run on 6 GB devices like this \(noun): they need more memory than it gives one game."
+    }
+
+    /// What onboarding and the companion's log say about a 6 GB model (isSixGB): the Classic games are only
+    /// tested on one. Nil for every other model. It doesn't stop anything.
     func untestedNote(model: String?) -> String? {
-        guard kind == .iPad, let model, Self.isUntestedIPad(model: model) else { return nil }
-        let iPad = model.hasPrefix("iPad16,") ? "the A17 Pro iPad mini" : "an M1 iPad"
-        return "Untested: Slashplayed hasn't been tried on \(iPad) yet. Please tell us how it goes with Help > Report an Issue… and the zip from Help > Export Diagnostics…."
+        guard Self.isSixGB(model: model) else { return nil }
+        return "Only partly tested: Slashplayed has been played on one 6 GB device, an iPhone 13 Pro (Classic Era). Please tell us how it goes with Help > Report an Issue… and the zip from Help > Export Diagnostics…."
     }
 
     /// The device an action works on: `target` (the one it was started for), else `pin` (the Device menu's
@@ -471,41 +486,40 @@ struct Device: Identifiable, Hashable {
         return details
     }
 
-    /// Whether an iPad model (productType) can run the client: iPad14 and up (M2 or later, and the A17 Pro
-    /// iPad mini, iPad16,1 and 16,2, untested), less the A-chip iPads with under 8 GB numbered among them,
-    /// plus the M1 iPads (isUntestedIPad). Two limits, as isSupportedIPhone's: the Mac client is built for the M1's
-    /// instruction set, which the A12X/A12Z Pros lack (the client stopped at an undefined instruction on
-    /// one), and it needs 8 GB, as the M2 iPads have, which the mini 6 (iPad14,1 and 14,2, A15, 4 GB), the
-    /// 11th-generation iPad (iPad15,7 and 15,8, A16, 6 GB), and the A14 iPads numbered iPad13 (the
-    /// 4th-generation Air, the 10th-generation iPad, 4 GB) lack. The mini 7 has the iPhone 15 Pro's A17 Pro
-    /// and 8 GB, so it meets both. True for an unknown model, so only a known older one is warned about.
-    static func isSupportedIPad(model: String?) -> Bool {
-        guard let model, let m = model.firstMatch(of: /^iPad(\d+),(\d+)$/), let major = Int(m.1) else { return true }
-        let under8GB: Set<String> = ["iPad14,1", "iPad14,2", "iPad15,7", "iPad15,8"]
-        return (major >= 14 && !under8GB.contains(model)) || isUntestedIPad(model: model)
+    /// apps/client/devices.plist: which iPhones and iPads run the client, the one list apps/companion-rs
+    /// reads too. A missing or malformed one is a build mistake, so it stops here.
+    private struct Rules: Decodable {
+        struct Kind: Decodable { let from: Int, except: [String], also: [String] }
+        let iPhone: Kind, iPad: Kind, sixGB: [String]
     }
 
-    /// The M1 iPads: the 11-inch 3rd-generation Pro (iPad13,4 to 13,7), the 12.9-inch 5th-generation Pro
-    /// (iPad13,8 to 13,11), and the 5th-generation Air (iPad13,16 and 13,17), as Xcode's simulator device
-    /// types list them. They're allowed but untested: the M1 predates TXM (it protects code with PPL), and
-    /// the JIT path (debugger-prepare plus the RW alias, docs/architecture.md) has only been run on TXM
-    /// devices (an M2 iPad, an iPhone 16 Pro, Vision Pro). All have 8 GB or more, as the M2 iPads do. And the
-    /// A17 Pro iPad mini (iPad16,1 and 16,2): a TXM device with 8 GB and the iPhone 15 Pro's chip, which no
-    /// iPad has been played on.
-    static func isUntestedIPad(model: String?) -> Bool {
-        guard let model else { return false }
-        return ["iPad13,4", "iPad13,5", "iPad13,6", "iPad13,7", "iPad13,8", "iPad13,9", "iPad13,10", "iPad13,11",
-                "iPad13,16", "iPad13,17", "iPad16,1", "iPad16,2"].contains(model)
+    private static let rules: Rules = {
+        let url = Bundle(for: BundleToken.self).url(forResource: "devices", withExtension: "plist")!
+        return try! PropertyListDecoder().decode(Rules.self, from: Data(contentsOf: url))
+    }()
+
+    /// Whether `model` runs the client by `kind`'s rules: its major number at least `from` and not in
+    /// `except`, or in `also`. True for an unknown model, or one that doesn't parse as <prefix><major>,<minor>.
+    private static func supports(_ kind: Rules.Kind, prefix: String, model: String?) -> Bool {
+        guard let model, model.hasPrefix(prefix), let comma = model.firstIndex(of: ","),
+              let major = Int(model[model.index(model.startIndex, offsetBy: prefix.count)..<comma]) else { return true }
+        return (major >= kind.from && !kind.except.contains(model)) || kind.also.contains(model)
     }
 
-    /// Whether an iPhone model (productType) is an iPhone 15 Pro or later: iPhone16,1 and up (15 Pro and
-    /// Pro Max, every iPhone 16 including the 16e, the 17s). All have 8 GB, as the M2 iPads do, and a chip
-    /// at least as recent; the iPhone 15 and 15 Plus (iPhone15,4 and 15,5, A16, 6 GB) are below. Only an
-    /// iPhone 16 Pro (iPhone17,1) is tested. True for an unknown model, as isSupportedIPad.
-    static func isSupportedIPhone(model: String?) -> Bool {
-        guard let model, let m = model.firstMatch(of: /^iPhone(\d+),(\d+)$/), let major = Int(m.1) else { return true }
-        return major >= 16
-    }
+    /// Whether an iPad model (productType) can run the client (devices.plist): M2 or later, the M1 iPads, the
+    /// iPad (A16), and the A17 Pro iPad mini. True for an unknown model, so only a known older one is refused.
+    static func isSupportedIPad(model: String?) -> Bool { supports(rules.iPad, prefix: "iPad", model: model) }
+
+    /// Whether an iPhone model (productType) can run the client (devices.plist): the iPhone 13 Pro, the
+    /// iPhone 14, and later. True for an unknown model, as isSupportedIPad.
+    static func isSupportedIPhone(model: String?) -> Bool { supports(rules.iPhone, prefix: "iPhone", model: model) }
+
+    /// The 6 GB models (devices.plist's sixGB), which play the Classic games and not Retail or Forever
+    /// (blockedFlavors).
+    static func isSixGB(model: String?) -> Bool { model.map(rules.sixGB.contains) ?? false }
+
+    /// The M1 iPads, which share iPad13 with A14 iPads that can't run the client (devices.plist's iPad also).
+    static func isM1IPad(model: String?) -> Bool { model.map { $0.hasPrefix("iPad") && rules.iPad.also.contains($0) } ?? false }
 
     func isAvailable() async -> Bool { await Self.paired()?.reachable.contains(udid) ?? false }
 
@@ -581,15 +595,25 @@ struct Device: Identifiable, Hashable {
         return files
     }
 
-    /// The running client's pid (the launcher, Slashplayed.app/slashplayed), if any.
+    /// The running client's pid (the launcher, this team's Slashplayed.app/slashplayed), if any.
     func clientPID() async throws -> Int? {
         let result = try await Self.json(["device", "info", "processes", "--device", udid])
-        for p in result["runningProcesses"] as? [[String: Any]] ?? [] {
-            if (p["executable"] as? String ?? "").hasSuffix("/Slashplayed.app/slashplayed") {
-                return p["processIdentifier"] as? Int
-            }
-        }
-        return nil
+        return Self.clientPID(in: result["runningProcesses"] as? [[String: Any]] ?? [], app: await app(Self.bundleID))
+    }
+
+    /// The client's pid in devicectl's process listing: the one running from this team's app (`app`, its
+    /// bundle folder), since a device can hold two teams' Slashplayed.app, and Play stopped the paid team's
+    /// running game before copying into the free team's (2026-11-09). A listing of apps cut short says
+    /// nothing, so then any Slashplayed's is taken, as before, rather than copy under a running client.
+    static func clientPID(in processes: [[String: Any]], app: AppState) -> Int? {
+        if app == .missing { return nil }
+        let executable = if case .present(let url) = app, let folder = URL(string: url) {
+            folder.appending(path: "slashplayed").absoluteString
+        } else { String?.none }
+        return processes.first {
+            let path = $0["executable"] as? String ?? ""
+            return executable.map { path == $0 } ?? path.hasSuffix("/Slashplayed.app/slashplayed")
+        }?["processIdentifier"] as? Int
     }
 
     /// Whether a provisioning profile is installed on the device (device-wide, not only this app's).
