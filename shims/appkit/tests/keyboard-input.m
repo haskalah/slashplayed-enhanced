@@ -234,8 +234,12 @@ static void sp_test_space_ring(SPInputView *view, void (^done)(NSString *)) {
         @try {
             SPJoystickHandle *ring = nil;
             for (UIView *child in space.subviews) if ([child isKindOfClass:SPJoystickHandle.class]) ring = (id)child;
+            NSMutableArray *types = [NSMutableArray array];
+            for (SPEvent *e in sp_events) [types addObject:[NSString stringWithFormat:@"%lu/0x%x", (unsigned long)e->type, e->keyCode]];
+            NSString *detail = [NSString stringWithFormat:@" [ring.highlighted=%d space.highlighted=%d center=%@ was %@ events=%@ hidden=%d]",
+                                ring.highlighted, space.highlighted, NSStringFromCGPoint(space.center), NSStringFromCGPoint(center), types, space.hidden];
             sp_test_check(!ring.highlighted && space.highlighted && CGPointEqualToPoint(space.center, center) && sp_events.count == 1,
-                          @"Moving early cancels the unlock without moving the button or releasing a held Space key.");
+                          [@"Moving early cancels the unlock without moving the button or releasing a held Space key." stringByAppendingString:detail]);
             sp_test_send(early, UITouchPhaseEnded, event);
             sp_test_check(!space.highlighted && !sp_repeat_key, @"The early-moving press still releases Space normally on lift.");
         } @catch (NSException *e) { done(e.reason); return; }
